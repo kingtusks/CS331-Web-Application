@@ -3,10 +3,12 @@ uses %s placeholders, so user input is never pasted into a query string."""
 
 import os
 from contextlib import contextmanager
-
 import pymysql
 import pymysql.cursors
+from pathlib import Path
+from dotenv import load_dotenv
 
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 def _config():
     return dict(
