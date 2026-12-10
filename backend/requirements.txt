@@ -1,0 +1,6 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+PyMySQL>=1.1
+cryptography>=42
+httpx>=0.27
+pytest>=8

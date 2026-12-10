@@ -1,89 +1,100 @@
-# Chapter & Verse — Online Bookstore
-CS331-004 | Group 15 | Awoodwisen Norelus, Tirth Mehta, Savan Patel
+# Tankobon Books: CS331 Term Project (Group 15, Section 004)
 
-A local academic web application for the existing 11-table `online_bookstore` database. No hosting, Flask, Node.js, or payment service is required. Python's built-in HTTP server delivers HTML/CSS; the MySQL Connector/Python driver executes parameterized SQL against MySQL. The browser never connects directly to the database.
+Online bookstore on the `online_bookstore` database.
+Stack: MySQL, FastAPI (raw SQL through PyMySQL, no ORM), React (Vite).
 
-## 1. Quick preview (optional — SQLite demo only)
+```
+sql/schema_and_seed.sql   final normalized schema (includes zip_code) + sample data; also the reset script
+backend/main.py           API routes (all SQL is written by hand, with %s placeholders)
+backend/db.py             connection and transaction helpers
+backend/test_api.py       19 tests that check the business rules against the real database
+frontend/                 React app (shop, cart, account, staff area)
+```
 
-1. Extract the ZIP into a normal folder, e.g. `Downloads\Bookstore_Web_App`.
-2. Install Python 3.10 or newer if you do not already have it. On Windows, the Python launcher command is `py`. If that is unavailable, use `python` in the commands below.
-3. Open the extracted folder in VS Code (File > Open Folder), then Terminal > New Terminal. Alternatively, open the folder in File Explorer and type `cmd` into the address bar.
-4. Run:
+## 1. Start MySQL and load the database
 
-   ```powershell
-   py app.py --demo
-   ```
+Needs MySQL 8.0.16 or newer (older versions silently ignore CHECK constraints).
 
-5. Open http://localhost:5000 in your browser. Keep the terminal running. Stop it with Ctrl+C.
+With Docker:
 
-You can also double-click `Start_Demo.bat`. The demo creates a local `demo.sqlite3` database using the supplied final Phase III data, including the sample updates and deletes. Changes persist between runs. To reset only the demo, stop the server and delete `demo.sqlite3`; it will be recreated next time. Demo mode has a clearly visible SQLite label and is NOT evidence of actual MySQL execution.
+```
+docker run --name bookstore-db -e MYSQL_ROOT_PASSWORD=yourpassword -p 3306:3306 -d mysql:8
+mysql -h 127.0.0.1 -u root -p < sql/schema_and_seed.sql
+```
 
-## 2. Connect to MySQL for the class project (recommended)
+No `mysql` command on your machine? Run it inside the container instead:
 
-1. Start your MySQL Server and connect using MySQL Workbench. Workbench is a client; MySQL Server must be installed and running. This application expects MySQL 8.0.16 or later (the supplied CHECK constraints need enforcement).
-2. If the `online_bookstore` database is already populated with your final Phase III data, skip the next step. Otherwise, open `bookstore_phase3_full.sql` using File > Open SQL Script in Workbench. Execute it in sections to capture the CREATE, INSERT, SELECT, UPDATE, DELETE and retrieval results for your report. **WARNING: the first statement deletes the entire existing online_bookstore database. Back it up before running.** Do not rerun this script after adding application records unless you intend to reset your project data.
-3. In the app folder, open a terminal and run:
+```
+docker exec -i bookstore-db mysql -uroot -pyourpassword < sql/schema_and_seed.sql
+```
 
-   ```powershell
-   py -m pip install -r requirements.txt
-   py app.py --mysql
-   ```
+Running that file again at any time resets the database to the sample data. Do it before the demo.
 
-4. Enter your MySQL server password when prompted. It is normal for no characters to appear as you type. This is your own MySQL server password, NOT one of the sample admin passwords in the SQL file. The default connection is `127.0.0.1:3306`, username `root`, database `online_bookstore`. If your Workbench connection uses a different user/port, run for example:
+## 2. Start the API
 
-   ```powershell
-   py app.py --mysql --user your_mysql_username --db-port 3306
-   ```
+```
+cd backend
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+export DB_PASSWORD=yourpassword    # Windows PowerShell: $env:DB_PASSWORD="yourpassword"
+uvicorn main:app --reload --port 8000
+```
 
-   Optional `--host` changes the database host. Prefer a dedicated database account with access to only `online_bookstore` if one is available. The app requires SELECT, INSERT, UPDATE and DELETE on the project tables.
-5. Open http://localhost:5000. Verify the header says **MySQL · online_bookstore**. Changes now affect your real database. `Ctrl+C` stops the server. You may use `Start_MySQL.bat` after installing the connector, if your account is root on the default port.
+Optional settings (defaults in brackets): `DB_HOST` [127.0.0.1], `DB_PORT` [3306], `DB_USER` [root], `DB_NAME` [online_bookstore].
+Interactive API docs are at http://127.0.0.1:8000/docs.
 
-If port 5000 is busy, use `py app.py --mysql --port 5001` and open http://localhost:5001 instead. For connection errors, verify the host, port, username, password, server state and database name in Workbench. If `py` is not recognized, install Python from python.org or use `python` if installed.
+## 3. Start the frontend
 
-## 3. Application pages and database operations
+```
+cd frontend
+npm install
+npm run dev
+```
 
-| Page | Features | Main SQL operations |
-|---|---|---|
-| Catalog | List books and search title, ISBN, author or category | SELECT, EXISTS, JOIN |
-| Book details | View authors, categories and reviews; place single-title orders; add eligible reviews | SELECT, INSERT, UPDATE, JOIN |
-| Inventory | Add books with an existing author/category, edit price and stock, delete unreferenced books | INSERT, UPDATE, DELETE |
-| Orders | View customer order history and line items, update shipping status | JOIN, UPDATE |
-| Reports | Execute the ten Phase III retrieval queries and display their SQL and output | GROUP BY, HAVING, ALL, IN, JOIN, etc. |
+Open http://localhost:5173. The dev server forwards `/api` to the API on port 8000.
 
-New orders insert into `orders`, `order_item`, and `payment` and update stock in one transaction. A purchase-time unit price is saved. Payments are simulated database records only; no card information is requested. A new book must have an author and a category. Deleting a book referenced by an order or review is rejected; otherwise author/category links and the book are removed together. Reviews are limited to customers with a non-cancelled order and recorded payment for the same book. The original sample data may contain pre-existing reviews that do not meet this rule; new reviews are checked. Cancelled orders are read-only; this application does not implement cancellation/refunds. Order status changes are a simple classroom demonstration, not a shipping workflow.
+## Logins for the demo
 
-## 4. Suggested screenshot and test sequence for your final report
+- Customers sign in with their email only (the schema has no customer password). Example: `jacosta.87@mailnest.net` (John Acosta, has two orders). Or create a new account.
+- Staff: username `aarce`, password `Passw0rd!1` (the other admins use `Passw0rd!2` through `Passw0rd!6` with usernames in the `admin` table).
 
-Take screenshots in MySQL mode. To preserve your original Phase II results, finish and capture those SQL results before altering the database through the application.
+## Tests
 
-| Test | Action | Expected result |
-|---|---|---|
-| A01 | Open catalog | Existing books appear; header shows MySQL |
-| A02 | Search Naruto | Matching title appears |
-| A03 | Inventory > Add a book: ISBN `9990000000001`, title `Phase III Test Book`, edition 1, year 2026, price 12.50, stock 8, any existing author/category | Book appears and both junction records exist |
-| A04 | Edit the test book price to 14.50 and stock to 9 | Updated values displayed |
-| A05 | Delete the test book before creating any order or review for it | Test book removed |
-| A06 | Try deleting an existing ordered book, e.g. Berserk | Operation rejected; original book retained |
-| A07 | Open One Piece details, choose an existing customer, order 1 copy using Wallet | Order, item, payment created; stock decreases by 1 |
-| A08 | Open the new order and update status to Shipped | Updated status appears |
-| A09 | Submit a review for a book the chosen customer has not purchased | Review rejected |
-| A10 | Submit a review for a purchased book from a customer who has not already reviewed it, then repeat | First succeeds; second rejected |
-| A11 | Open Reports, select each of the ten queries | SQL and result table appear for every report |
+```
+cd backend
+DB_PASSWORD=yourpassword pytest -v
+```
 
-Record your actual result and Pass/Fail for each. Add screenshots that show the page, operation/result and MySQL label. Workbench can independently confirm changed rows. The app modifies the database, so any report output after application changes may differ from the Phase II baseline; label screenshots accordingly.
+The tests reset `online_bookstore` from `sql/schema_and_seed.sql` before every test, so do not run them against data you care about.
 
-## 5. Implementation notes and limitations
+## How the app maps to the report's test table (Section 3.3)
 
-This application is a local classroom demonstration, not a public store. It runs only on 127.0.0.1, has no user login or authorization, and allows selecting existing sample customers. It does not implement registration, admin authentication, shipping address edits, multi-item carts, real payments, order cancellation/refunds, or complete CRUD for every table. Do not expose it to the internet or use real customer data. Sample book identifiers and customer records are taken from the project database, not independently verified real-world records. No schema changes are necessary. All modifying requests use parameterized SQL, transactions and a form token; dynamic HTML is escaped.
+| # | Test | Where to do it | What you should see |
+|---|------|----------------|---------------------|
+| 1 | Valid order | Shop, Cart, Place order | Order, items and payment saved; stock drops; staff Orders tab shows it |
+| 2 | More copies than in stock | Add a Vagabond box set (12 in stock) and raise the quantity to 13 in the cart | Error "Only 12 copies ... Nothing was ordered."; stock unchanged |
+| 3 | Rating 9 | My account, Write a review, rating 9 | Error from the CHECK constraint on review.Rating |
+| 4 | Review a book not bought | Sign in as customer 6 (jess.brantley@inboxly.com) and call POST /api/reviews for a book with no order (use /docs) | 403 "Only customers who bought this book can review it" |
+| 5 | Review the same book twice | Review the same item again (use /docs; the UI hides the button) | 409 duplicate rejected by the primary key |
+| 6 | Duplicate email | My account, Create an account with an existing email | 409 duplicate rejected by the UNIQUE constraint |
+| 7 | Wrong admin password | Staff, wrong password | "Wrong username or password" |
+| 8 | Invalid order status | PATCH /api/admin/orders/4/status with a made-up status (use /docs) | 400 CHECK constraint on orders.ShippingStatus |
+| 9 | Negative book price | Staff, Books tab, set a price to -1, Save | 400 CHECK constraint on book.Price |
+| 10 | New ZIP code | Create an account with a ZIP code not in the sample data | A new row in `zip_code` (SELECT * FROM zip_code) and the account page shows the city and state |
 
-`test_app.py` runs a temporary SQLite compatibility database through the actual HTTP routes. Run `py test_app.py` to repeat the checks. `test_results.txt` records the local run, which passed all 14 checks. The local environment did not have MySQL Server or its Python driver, so live MySQL mode has not yet been verified. SQLite substitutes equivalent SQL for MySQL's ALL query and adapts AUTO_INCREMENT; the MySQL mode executes the original report SQL. Browser screenshots and live MySQL testing are still required before claiming full implementation in the report.
+## Rules enforced by the app (the tables cannot enforce them alone)
 
-## 6. Files
+- Order total is computed on the server from current book prices, and UnitPrice is copied from the book at purchase time.
+- Order, order items, payment and the stock decrease are saved in one transaction; any failure rolls everything back.
+- Cancelling an order puts its copies back in stock, and a cancelled order cannot be changed again.
+- Only customers who bought a book (in a non-cancelled order) can review it.
+- A new book must have at least one author and one category.
+- A new ZIP code is added to `zip_code` when a customer registers with it; a known ZIP code keeps its stored city and state.
 
-- `app.py`: web server, HTML rendering, routes, database connection, SQL operations and validation.
-- `style.css`: responsive frontend styling.
-- `bookstore_phase3_full.sql`: complete supplied database script (destructive reset).
-- `bookstore_phase3_queries.sql`: ten read-only retrieval queries.
-- `requirements.txt`: MySQL connector dependency.
-- `Start_Demo.bat`, `Start_MySQL.bat`: optional Windows launchers.
-- `test_app.py`, `test_results.txt`: integration test code and compatibility-run results.
+## Known limitations (put these in the report's conclusion)
+
+- Customers have no password (the schema has no column for one); sign-in is by email only.
+- Admin passwords are plain unsalted SHA-256, matching the seed data, and admin sessions are kept in server memory, so they reset when the API restarts.
+- The "Wallet" payment method has no balance; no real payment is processed.
+- Book covers are generated from the ISBN because the database stores no images.
