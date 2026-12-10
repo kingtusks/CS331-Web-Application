@@ -1,11 +1,3 @@
-"""API tests. They run against a real MySQL/MariaDB server and RESET the
-online_bookstore database from sql/schema_and_seed.sql before every test, so never
-point them at data you care about.
-
-    cd backend
-    DB_PASSWORD=yourpassword pytest -v
-"""
-
 import os
 from pathlib import Path
 
@@ -54,7 +46,6 @@ def stock(isbn):
     return db.query_one("SELECT StockQty FROM book WHERE ISBN = %s", (isbn,))["StockQty"]
 
 
-# --- catalog -----------------------------------------------------------------
 
 def test_book_list_has_authors_categories_and_ratings(client):
     books = client.get("/api/books").json()
@@ -72,9 +63,6 @@ def test_search_by_title_and_author_and_category(client):
     assert len(client.get("/api/books", params={"q": "Toriyama"}).json()) == 1
     box_sets = client.get("/api/books", params={"category_id": 5}).json()
     assert len(box_sets) == 2
-
-
-# --- customers ----------------------------------------------------------------
 
 def register(client, **overrides):
     body = {
@@ -110,8 +98,6 @@ def test_login_by_email(client):
     assert client.post("/api/customers/login", json={"email": "nobody@example.com"}).status_code == 404
 
 
-# --- orders -------------------------------------------------------------------
-
 def test_place_order_saves_everything_and_reduces_stock(client):
     before = stock("9780061120084")
     res = client.post("/api/orders", json={
@@ -138,8 +124,7 @@ def test_order_larger_than_stock_is_rejected_and_nothing_changes(client):
     assert res.status_code == 409 and "in stock" in res.json()["detail"]
     assert db.query_one("SELECT COUNT(*) n FROM orders")["n"] == orders_before
     assert stock("9780262033848") == stock_before
-    assert stock("9780061120084") == 40  # the valid line was not applied either
-
+    assert stock("9780061120084") == 40
 
 def test_bad_payment_method_rolls_the_whole_order_back(client):
     orders_before = db.query_one("SELECT COUNT(*) n FROM orders")["n"]
@@ -158,10 +143,7 @@ def test_empty_cart_and_zero_quantity_are_rejected(client):
     assert res.status_code == 400
 
 
-# --- reviews ------------------------------------------------------------------
-
 def test_only_purchasers_can_review(client):
-    # customer 5's only order was cancelled; customer 6 never ordered
     for customer_id in (5, 6):
         res = client.post("/api/reviews", json={
             "customer_id": customer_id, "isbn": "9780547928227", "rating": 4, "comment": "x"})
@@ -171,13 +153,11 @@ def test_only_purchasers_can_review(client):
 def test_purchaser_can_review_once_with_rating_1_to_5(client):
     ok = {"customer_id": 3, "isbn": "9780547928227", "rating": 4, "comment": "Great"}
     assert client.post("/api/reviews", json=ok).status_code == 201
-    assert client.post("/api/reviews", json=ok).status_code == 409  # same book twice
+    assert client.post("/api/reviews", json=ok).status_code == 409
     bad = {"customer_id": 4, "isbn": "9780132350884", "rating": 9, "comment": "?"}
     res = client.post("/api/reviews", json=bad)
     assert res.status_code == 400 and "CHECK" in res.json()["detail"]
 
-
-# --- admin --------------------------------------------------------------------
 
 def test_admin_routes_need_login(client):
     assert client.get("/api/admin/orders").status_code == 401
@@ -203,8 +183,7 @@ def test_negative_price_is_rejected(client, admin_headers):
         "isbn": "9781234567800", "title": "Bad", "price": "-5", "stock_qty": 1,
         "author_ids": [1], "category_ids": [1]})
     assert res.status_code == 400
-    assert client.get("/api/books/9781234567800").status_code == 404  # nothing was left behind
-
+    assert client.get("/api/books/9781234567800").status_code == 404
 
 def test_update_book_price_and_stock(client, admin_headers):
     res = client.put("/api/admin/books/9780061120084", headers=admin_headers,
@@ -224,7 +203,7 @@ def test_order_status_workflow_and_invalid_status(client, admin_headers):
 
 
 def test_cancelling_restocks_and_cancelled_orders_are_final(client, admin_headers):
-    before = stock("9780547928227")  # order 4 holds 2 copies
+    before = stock("9780547928227")
     res = client.patch("/api/admin/orders/4/status", headers=admin_headers, json={"status": "Cancelled"})
     assert res.status_code == 200
     assert stock("9780547928227") == before + 2

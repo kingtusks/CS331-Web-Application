@@ -1,6 +1,3 @@
-"""Database helpers. All SQL in this project is written by hand (no ORM) and always
-uses %s placeholders, so user input is never pasted into a query string."""
-
 import os
 from contextlib import contextmanager
 import pymysql

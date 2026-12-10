@@ -1,10 +1,3 @@
-"""Online Bookstore API (CS331 term project, Group 15).
-
-FastAPI + raw SQL through PyMySQL. Rules the tables cannot express on their own
-(only purchasers can review, every book needs an author and a category, the order
-total is computed on the server) are enforced here.
-"""
-
 import secrets
 from decimal import Decimal
 from typing import Optional
@@ -27,10 +20,6 @@ app.add_middleware(
 )
 
 
-# ---------------------------------------------------------------------------
-# Database errors -> readable HTTP responses
-# ---------------------------------------------------------------------------
-
 @app.exception_handler(pymysql.MySQLError)
 async def database_error(request, exc: pymysql.MySQLError):
     code = exc.args[0] if exc.args and isinstance(exc.args[0], int) else 0
@@ -47,10 +36,6 @@ async def database_error(request, exc: pymysql.MySQLError):
         status, kind = 500, "Database error"
     return JSONResponse(status_code=status, content={"detail": f"{kind}: {message}"})
 
-
-# ---------------------------------------------------------------------------
-# Request models
-# ---------------------------------------------------------------------------
 
 class RegisterIn(BaseModel):
     email: str
@@ -123,11 +108,6 @@ class AuthorIn(BaseModel):
 class StatusIn(BaseModel):
     status: str
 
-
-# ---------------------------------------------------------------------------
-# Catalog (public)
-# ---------------------------------------------------------------------------
-
 BOOK_SELECT = """
 SELECT b.ISBN, b.Title, b.Edition, b.Price, b.PublicationYear, b.StockQty,
        (SELECT GROUP_CONCAT(a.Name ORDER BY a.Name SEPARATOR ', ')
@@ -196,11 +176,6 @@ def categories():
 def authors():
     return db.query_all("SELECT AuthorID, Name, Nationality FROM author ORDER BY Name")
 
-
-# ---------------------------------------------------------------------------
-# Customers
-# ---------------------------------------------------------------------------
-
 CUSTOMER_SELECT = """
 SELECT c.CustomerID, c.Email, c.FirstName, c.LastName, c.Phone, c.RegistrationDate,
        c.ShipStreet, c.ShipZip, sz.City AS ShipCity, sz.State AS ShipState,
@@ -221,8 +196,6 @@ def register_customer(body: RegisterIn):
             raise HTTPException(400, "Enter the full billing address or use the shipping address")
 
     with db.connection() as conn, conn.cursor() as cur:
-        # A ZIP code determines its city and state, so those live in zip_code (3NF).
-        # INSERT IGNORE keeps the existing row when the ZIP code is already known.
         for city, state, zip_code in (
             (body.ship_city, body.ship_state, body.ship_zip),
             (bill[1], bill[2], bill[3]),
@@ -278,11 +251,6 @@ def customer_reviews(customer_id: int):
         (customer_id,),
     )
 
-
-# ---------------------------------------------------------------------------
-# Orders: order + items + payment + stock change in ONE transaction
-# ---------------------------------------------------------------------------
-
 @app.post("/api/orders", status_code=201)
 def place_order(body: OrderIn):
     if not body.items:
@@ -299,7 +267,6 @@ def place_order(body: OrderIn):
         if not cur.fetchone():
             raise HTTPException(404, "Customer not found")
 
-        # Lock the books in a fixed order so two orders cannot deadlock each other.
         lines, total = [], Decimal("0.00")
         for isbn in sorted(wanted):
             cur.execute(
@@ -314,7 +281,6 @@ def place_order(body: OrderIn):
                     f"Only {book['StockQty']} copies of {book['Title']} are in stock "
                     f"(you asked for {wanted[isbn]}). Nothing was ordered.",
                 )
-            # The total is computed here from the current prices, never taken from the client.
             lines.append((isbn, wanted[isbn], book["Price"]))
             total += book["Price"] * wanted[isbn]
 
@@ -326,7 +292,6 @@ def place_order(body: OrderIn):
         order_id = cur.lastrowid
 
         for isbn, qty, price in lines:
-            # UnitPrice is a snapshot of the price at purchase time.
             cur.execute(
                 "INSERT INTO order_item (OrderID, ISBN, Quantity, UnitPrice) VALUES (%s, %s, %s, %s)",
                 (order_id, isbn, qty, price),
@@ -343,10 +308,6 @@ def place_order(body: OrderIn):
     return {"OrderID": order_id, "TotalAmount": total, "ShippingStatus": "Pending"}
 
 
-# ---------------------------------------------------------------------------
-# Reviews: only customers who bought the book may review it (Assumption 11)
-# ---------------------------------------------------------------------------
-
 @app.post("/api/reviews", status_code=201)
 def add_review(body: ReviewIn):
     purchased = db.query_one(
@@ -358,8 +319,6 @@ def add_review(body: ReviewIn):
     )
     if not purchased:
         raise HTTPException(403, "Only customers who bought this book can review it")
-    # The primary key (CustomerID, ISBN) rejects a second review of the same book,
-    # and the CHECK constraint rejects ratings outside 1-5.
     db.execute(
         "INSERT INTO review (CustomerID, ISBN, Rating, Comment, ReviewDate) "
         "VALUES (%s, %s, %s, %s, CURDATE())",
@@ -367,10 +326,6 @@ def add_review(body: ReviewIn):
     )
     return {"ok": True}
 
-
-# ---------------------------------------------------------------------------
-# Admin
-# ---------------------------------------------------------------------------
 
 ADMIN_SESSIONS: dict[str, dict] = {}
 
@@ -384,7 +339,6 @@ def require_admin(x_admin_token: Optional[str] = Header(default=None)):
 
 @app.post("/api/admin/login")
 def admin_login(body: AdminLoginIn):
-    # The seed data stores SHA2(password, 256), so the comparison happens in SQL.
     admin = db.query_one(
         "SELECT AdminID, Name, Username FROM admin "
         "WHERE Username = %s AND PasswordHash = SHA2(%s, 256)",
@@ -414,7 +368,6 @@ def add_author(body: AuthorIn, admin=Depends(require_admin)):
 
 @app.post("/api/admin/books", status_code=201)
 def add_book(body: BookIn, admin=Depends(require_admin)):
-    # Assumption 1: every book has at least one author and one category.
     if not body.author_ids or not body.category_ids:
         raise HTTPException(400, "Every book needs at least one author and one category")
     with db.connection() as conn, conn.cursor() as cur:
@@ -448,7 +401,7 @@ def update_book(isbn: str, body: BookUpdateIn, admin=Depends(require_admin)):
     changes = {col: val for col, val in columns.items() if val is not None}
     if not changes:
         raise HTTPException(400, "Nothing to update")
-    assignments = ", ".join(f"{col} = %s" for col in changes)  # column names come from the dict above
+    assignments = ", ".join(f"{col} = %s" for col in changes)
     with db.connection() as conn, conn.cursor() as cur:
         cur.execute(
             f"UPDATE book SET {assignments}, ManagedBy = %s WHERE ISBN = %s",
@@ -494,7 +447,6 @@ def update_order_status(order_id: int, body: StatusIn, admin=Depends(require_adm
             raise HTTPException(409, "A cancelled order cannot be changed")
 
         if body.status == "Cancelled":
-            # Cancelling puts the copies back in stock, in the same transaction.
             cur.execute(
                 "UPDATE book b JOIN order_item oi ON oi.ISBN = b.ISBN "
                 "SET b.StockQty = b.StockQty + oi.Quantity WHERE oi.OrderID = %s",
@@ -502,7 +454,6 @@ def update_order_status(order_id: int, body: StatusIn, admin=Depends(require_adm
             )
 
         fulfilled_by = None if body.status == "Pending" else admin["AdminID"]
-        # An invalid status is rejected by the CHECK constraint on orders.ShippingStatus.
         cur.execute(
             "UPDATE orders SET ShippingStatus = %s, FulfilledBy = %s WHERE OrderID = %s",
             (body.status, fulfilled_by, order_id),
@@ -513,13 +464,11 @@ def update_order_status(order_id: int, body: StatusIn, admin=Depends(require_adm
 @app.get("/api/admin/report")
 def sales_report(admin=Depends(require_admin)):
     return {
-        # Phase II Query 1, with a LEFT JOIN so empty categories still show up
         "books_per_category": db.query_all(
             """SELECT c.Name AS Category, COUNT(bc.ISBN) AS Books
                  FROM category c LEFT JOIN book_category bc ON bc.CategoryID = c.CategoryID
                 GROUP BY c.CategoryID, c.Name ORDER BY Books DESC, c.Name"""
         ),
-        # Phase II Query 10
         "best_sellers": db.query_all(
             """SELECT b.Title, SUM(oi.Quantity) AS CopiesSold
                  FROM book b
@@ -528,7 +477,6 @@ def sales_report(admin=Depends(require_admin)):
                 WHERE o.ShippingStatus <> 'Cancelled'
                 GROUP BY b.ISBN, b.Title ORDER BY CopiesSold DESC, b.Title"""
         ),
-        # Phase II Query 2
         "repeat_customers": db.query_all(
             """SELECT CONCAT(cu.FirstName, ' ', cu.LastName) AS Customer,
                       COUNT(o.OrderID) AS Orders, SUM(o.TotalAmount) AS TotalSpent
