@@ -56,7 +56,7 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="wordmark">
-          <span className="wordmark-name">Tankobon Books</span>
+          <span className="wordmark-name">Group 15 Bookstore</span>
           <span className="wordmark-sub">Manga volumes, shipped</span>
         </div>
         <nav aria-label="Main">
